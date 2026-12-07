@@ -77,7 +77,12 @@ void* readFunc(void* idx){
       free(sndMessage);
       continue;
 
-    }else{
+    } else if (strcmp(rcvdMessage, "endOfUsers") == 0) {
+      //received end marker 
+      //free it and skip rest of loop so it doesn't print or broadcast
+      free(rcvdMessage);
+      continue;
+    } else {
       //make a space for the recieved message to be stored in
       sndMessage = malloc(strlen(rcvdMessage)+1);
       strcpy(sndMessage,rcvdMessage);
@@ -261,13 +266,13 @@ int main(int argc, char** argv) {
     // is commented out)
 
     //gets all connected usernames from main server and displays them 
-    char* rcvdMessage = receive_message(fd_arr[arr_length-2]);
+    // char* rcvdMessage = receive_message(fd_arr[arr_length-2]);
 
-    while(strcmp(rcvdMessage, "endOfUsers") != 0){
-      ui_display(rcvdMessage, "Connected");
-      rcvdMessage = receive_message(fd_arr[arr_length-2]);
+    // while(strcmp(rcvdMessage, "endOfUsers") != 0){
+    //   ui_display(rcvdMessage, "Connected");
+    //   rcvdMessage = receive_message(fd_arr[arr_length-2]);
       
-    }
+    // }
   }
   
   
