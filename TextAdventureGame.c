@@ -13,7 +13,7 @@
 // variables for tinkering with
 #define MAX_PLAYERS 10 
 #define TOTAL_ROUNDS 6
-#define STARTING_STAMINA 100 
+#define STARTING_STAMINA 50 
 #define STARTING_WOOD 8
 #define STARTING_STONE 10 
 #define STARTING_RELIC 2
@@ -25,12 +25,20 @@ typedef struct {
   int relics;
   int bidCache; // 0 = not submitted yet, 1 = wood, 2 = stone, 3 = relic
   int bidAmount; // range is [0, number of stamina they have]
+  int attackAction; // 0 = not submitted, 1 = guard, 2 = attack, 3 = skill
+  int targetIdx; // the index of the player that is being targetted by the attack
 } Player;
 
 Player players[MAX_PLAYERS];
 int isServer = 0;
 int currentRound = 1;
 
+// Enum for each stage of the game
+enum Phase{
+  CHATTING,
+  GATHERING,
+  FIGHTING
+};
 
 // we got help from mentor sessions on combining username and message, and sending/recieving message between two nodes and correctly quitting the program
 // Keep the username in a global so we can access it from the callback
@@ -40,12 +48,11 @@ int arr_length = 1;
 int running = 1;
 int server_socket_fd;
 
-// Array to store usernames
-char** users = NULL;
-int numPlayers;
+int currState = CHATTING;
 
-// Array to store player bid amounts
-int* betsArr = NULL;
+char** users;
+int numPlayers;
+ 
 int stoneCacheCurr;
 int relicCacheCurr;
 int woodCacheCurr;
@@ -76,6 +83,55 @@ int all_players_bid() {
     }
   }
   return activeCount > 0;
+}
+
+// Checks that all players have attacked
+int all_attacked(){
+  int activeCount = 0;
+  for (int i = 0; i < arr_length - 1; i++) {
+    if (fd_arr[i] != -1) {
+      activeCount++;
+      if (players[i].attackAction == 0) {
+        return 0;
+      }
+    }
+  }
+  return activeCount > 0;
+}
+//Checks if all the players are dead except for one
+int check_win(){
+  int dead_players = 0;
+  int win_idx;
+
+  //Loops through all players, sets win_idx to one that still has stamina
+  for(int i = 0; i < arr_length-1; i++){
+    if(fd_arr[i] != -1){
+      if(players[i].stamina > 0){
+        win_idx = i;
+      }else{
+        dead_players++;
+      }
+    }
+  }
+
+  //Checks if only one player is left, if so returns the index of the winner
+  if(dead_players == numPlayers-1){
+    return win_idx;
+  } else{
+    return -1;
+  }
+}
+
+//Returns the index of a given username/player, returns -1 if invalid username
+int get_user_idx(char* username){
+  
+  for(int i = 0; i < arr_length-1; i++){
+    if(strcmp(username, users[i]) == 0){
+      return i;
+    }
+  }
+
+  return -1;
 }
 
 // broadcast server msg to all active players
@@ -181,6 +237,7 @@ void resolve_round() {
   // check if bidding phase is over (when all caches empty or finished all rounds)
   if ((woodCacheCurr <= 0 && stoneCacheCurr <= 0 && relicCacheCurr <= 0) || currentRound > TOTAL_ROUNDS) {
     broadcast_from_server("Bidding phase complete! Ready for combat.");
+    currState = FIGHTING;
   } else {
     char roundMsg[MAX_MESSAGE_LENGTH];
     snprintf(roundMsg, MAX_MESSAGE_LENGTH,
@@ -221,6 +278,235 @@ void input_callback(const char* message) {
   }
 }
 
+// commit and display the battle results
+void battle_results(){
+
+  char actionMessage[MAX_MESSAGE_LENGTH];
+
+  for(int i = 0; i < arr_length-1; i++){
+    if(players[i].stamina > 0){
+      if(players[i].attackAction == 2){
+        int damage =0;
+        //Check for target guarding and calculate damage
+        if(players[players[i].targetIdx].attackAction == 1){
+          damage = ((players[i].stone)-players[players[i].targetIdx].wood);
+
+        }else{
+          damage = (players[i].stone);
+          
+        }
+
+        //apply the damage to the target
+        players[players[i].targetIdx].stamina = players[players[i].targetIdx].stamina - damage;
+
+        //check if target died and broadcast results
+        if(players[players[i].targetIdx].stamina <= 0){
+          snprintf(actionMessage, MAX_MESSAGE_LENGTH, "%s has been defeated by %s", users[players[i].targetIdx], users[i]);
+          broadcast_from_server(actionMessage); 
+
+          
+          snprintf(actionMessage, MAX_MESSAGE_LENGTH,"You have died. You can no longer attack, but you can still chat and watch the others compete!");
+          send_to_player(players[i].targetIdx, actionMessage);
+        }else{
+          snprintf(actionMessage, MAX_MESSAGE_LENGTH, "%s has been hit by %s's attack! %s lost %d stamina points and has %d stamina remaining.",
+                                                        users[players[i].targetIdx], users[i], users[players[i].targetIdx],damage, players[players[i].targetIdx].stamina);
+          broadcast_from_server(actionMessage); 
+        }
+
+
+      } else if(players[i].attackAction == 3){
+        int skillEffect = 1 + (rand()% 2); // randomizes whether the skill heals(1) or does an AOE attack(2)
+        if(skillEffect == 1){
+          //heals an amt from 5 to 20 points of stamina in chunks of 5
+          int amt_heal = 5 * (1+ (rand() % 4));
+          players[i].stamina += amt_heal;
+
+          //broadcast result
+          snprintf(actionMessage, MAX_MESSAGE_LENGTH, "%s has healed %d points of stamina! They now have %d points of stamina!", users[i], amt_heal, players[i].stamina);
+          broadcast_from_server(actionMessage); 
+        }else{
+          int numAttacks = 1 + (rand() % (numPlayers/2)); // Finds the number of people that are hit by the skill
+          int idx_hit = rand() % numPlayers;
+          int damage = 0;
+
+          //Loop until all skill attacks are complete.
+          for(int j=0; j < numPlayers/2; j++){
+
+            //checks that the hit index is not the current player
+            while(idx_hit == i || players[idx_hit].stamina <= 0){
+              idx_hit = rand() % numPlayers;
+            }
+
+            //Check for target guarding.
+            if(players[idx_hit].attackAction == 1){
+              damage = ((players[i].stone/2)-players[idx_hit].wood);
+
+            }else{
+              damage = (players[i].stone/2);
+              
+            }
+            
+            //takes the damage out of the attacked player's stamina(attacker does 1/2 damage when using skill.
+            players[idx_hit].stamina = players[idx_hit].stamina - damage;
+
+
+            //check if target died and broadcast results
+            if(players[idx_hit].stamina <= 0){
+              snprintf(actionMessage, MAX_MESSAGE_LENGTH, "%s has been defeated by %s", users[idx_hit], users[i]);
+              broadcast_from_server(actionMessage); 
+
+              
+              snprintf(actionMessage, MAX_MESSAGE_LENGTH,"You have died. You can no longer attack, but you can still chat and watch the others compete!");
+              send_to_player(idx_hit, actionMessage);
+            }else{
+              snprintf(actionMessage, MAX_MESSAGE_LENGTH, "%s has been hit by %s's skill attack! %s lost %d stamina points and has %d stamina remaining",
+                                                           users[idx_hit], users[i], users[idx_hit],damage, players[idx_hit].stamina);
+              broadcast_from_server(actionMessage); 
+            }
+            if(numAttacks > j){
+              // chance to hit another player that decreases the more times that players are hit.
+              idx_hit = rand() % numPlayers;
+            }else{
+              break;
+            }
+            
+          }
+        }
+      }
+      players[i].attackAction = 0;
+    }
+  }
+
+}
+
+// Checks for battle keywords and 
+void battle_round(char* message, void* idx){
+  int playerIdx = *(int*)idx;
+  char target[21];
+  char confirmMsg[MAX_MESSAGE_LENGTH];
+
+  pthread_mutex_lock(&lock);
+
+  if (players[playerIdx].attackAction != 0) {
+      // already attacked this round
+      send_to_player(playerIdx, "You've already moved this round! Waiting for others.");
+      pthread_mutex_unlock(&lock);
+      return;
+  } else if (sscanf(message, "attack %20s", target) == 1) {// if the player attacks
+    int targetIdx = get_user_idx(target);
+    
+    //Check for validity
+    if (targetIdx == -1) {
+      // invalid target
+      send_to_player(playerIdx, "Invalid username. Please input a connected player's username.");
+      pthread_mutex_unlock(&lock);
+      return;
+    } else if (players[targetIdx].stamina <= 0) {
+      // dead target
+      send_to_player(playerIdx, "That player's already dead! Pick another.");
+      pthread_mutex_unlock(&lock);
+      return;
+    } else {
+
+      players[playerIdx].attackAction = 2;
+
+      players[playerIdx].targetIdx = targetIdx;
+
+      // send confirmation msg
+      snprintf(confirmMsg, MAX_MESSAGE_LENGTH,
+              "You have attacked: %s.", target);
+      send_to_player(playerIdx, confirmMsg);
+    }
+
+  } else if(strcmp(message, "guard") == 0){ // if the player guards
+
+    players[playerIdx].attackAction = 1;
+    send_to_player(playerIdx, "You have guarded.");
+
+  } else if(strcmp(message, "skill") == 0){ // If the player uses a skill
+    if(players[playerIdx].relics > 0){
+      players[playerIdx].attackAction = 3;
+      snprintf(confirmMsg, MAX_MESSAGE_LENGTH, "You have used a skill, you have %d relics remaining.", players[playerIdx].relics--);
+      send_to_player(playerIdx, "You have used a skill.");
+
+    }else{
+      send_to_player(playerIdx, "You have no relics to use");
+      pthread_mutex_unlock(&lock);
+      return;
+    }
+
+  } else if(strcmp(message, "chat") == 0){
+    currState = CHATTING;
+  }
+  else {
+    send_to_player(playerIdx, "Usage: <attack <username> | guard | skill | chat>");
+    pthread_mutex_unlock(&lock);
+    return;
+  }
+
+  // if all players finished bidding
+  if (all_attacked()) {
+    battle_results();
+  }
+
+  pthread_mutex_unlock(&lock);
+
+}
+
+void bidding_round(char* message, void* idx){
+  int playerIdx = *(int*)idx;
+  char cacheName[16];
+  int amount = -1;
+
+  pthread_mutex_lock(&lock);
+  if (sscanf(message, "bid %15s %d", cacheName, &amount) != 2) {
+    send_to_player(playerIdx, "Usage: bid <wood|stone|relic> <amount>");
+  } else {
+    int cacheId = 0;
+    int cacheLeft = 0;
+    if (strcmp(cacheName, "wood") == 0) {
+      cacheId = 1;
+      cacheLeft = woodCacheCurr;
+    } else if (strcmp(cacheName, "stone") == 0) {
+      cacheId = 2;
+      cacheLeft = stoneCacheCurr;
+    } else if (strcmp(cacheName, "relic") == 0) {
+      cacheId = 3;
+      cacheLeft = relicCacheCurr;
+    }
+
+    if (cacheId == 0) {
+      // invalid cache
+      send_to_player(playerIdx, "Invalid cache. Choose wood, stone, or relic.");
+    } else if (cacheLeft <= 0) {
+      // empty cache
+      send_to_player(playerIdx, "That cache is empty! Pick another.");
+    } else if (players[playerIdx].bidCache != 0) {
+      // already bidded
+      send_to_player(playerIdx, "You already bid this round! Waiting for others.");
+    } else if (amount < 0 || amount > players[playerIdx].stamina) {
+      // gave invalid amount to bid
+      send_to_player(playerIdx, "Invalid amount. Must be between 0 and your stamina.");
+    } else {
+      players[playerIdx].bidCache = cacheId;
+      players[playerIdx].bidAmount = amount;
+
+      // send confirmation msg
+      char confirmMsg[MAX_MESSAGE_LENGTH];
+      snprintf(confirmMsg, MAX_MESSAGE_LENGTH,
+              "Bid accepted: %d stamina on %s.", amount, cacheName);
+      send_to_player(playerIdx, confirmMsg);
+
+      // if all players finished bidding
+      if (all_players_bid()) {
+        resolve_round();
+      }
+    }
+  }
+
+  pthread_mutex_unlock(&lock);
+}
+
 void* readFunc(void* idx){
   char* message;
   char* user;
@@ -253,77 +539,45 @@ void* readFunc(void* idx){
 
       ui_display(user, message);
 
-      if (isServer && message != NULL && strncmp(message, "bid ", 4) == 0) {
-        int playerIdx = *(int*)idx;
-        char cacheName[16];
-        int amount = -1;
-
-        pthread_mutex_lock(&lock);
-
-        if (sscanf(message, "bid %15s %d", cacheName, &amount) != 2) {
-          send_to_player(playerIdx, "Usage: bid <wood|stone|relic> <amount>");
-        } else {
-          int cacheId = 0;
-          int cacheLeft = 0;
-          if (strcmp(cacheName, "wood") == 0) {
-            cacheId = 1;
-            cacheLeft = woodCacheCurr;
-          } else if (strcmp(cacheName, "stone") == 0) {
-            cacheId = 2;
-            cacheLeft = stoneCacheCurr;
-          } else if (strcmp(cacheName, "relic") == 0) {
-            cacheId = 3;
-            cacheLeft = relicCacheCurr;
-          }
-
-          if (cacheId == 0) {
-            // invalid cache
-            send_to_player(playerIdx, "Invalid cache. Choose wood, stone, or relic.");
-          } else if (cacheLeft <= 0) {
-            // empty cache
-            send_to_player(playerIdx, "That cache is empty! Pick another.");
-          } else if (players[playerIdx].bidCache != 0) {
-            // already bidded
-            send_to_player(playerIdx, "You already bid this round! Waiting for others.");
-          } else if (amount < 0 || amount > players[playerIdx].stamina) {
-            // gave invalid amount to bid
-            send_to_player(playerIdx, "Invalid amount. Must be between 0 and your stamina.");
-          } else {
-            players[playerIdx].bidCache = cacheId;
-            players[playerIdx].bidAmount = amount;
-
-            // send confirmation msg
-            char confirmMsg[MAX_MESSAGE_LENGTH];
-            snprintf(confirmMsg, MAX_MESSAGE_LENGTH,
-                    "Bid accepted: %d stamina on %s.", amount, cacheName);
-            send_to_player(playerIdx, confirmMsg);
-
-            // if all players finished bidding
-            if (all_players_bid()) {
-              resolve_round();
-            }
-          }
-        }
-
-        pthread_mutex_unlock(&lock);
+      if (isServer && message != NULL /*&& strncmp(message, "bid ", 4) == 0 */ && currState == GATHERING) {
+        bidding_round(message, idx);
         free(sndMessage);
         continue;
-      }
+      } else if(isServer && currState == FIGHTING){
+          battle_round(message, idx);
 
+          //Check if any players have won and set state to chatting if so.
+          if(check_win() != -1){
+            char confirmMsg[MAX_MESSAGE_LENGTH];
+            snprintf(confirmMsg, MAX_MESSAGE_LENGTH, "%s has won!", users[check_win()]);
+            broadcast_from_server(confirmMsg);
+            currState = CHATTING;
+          }
 
+          //check if the current state is chatting and jumps out of the fighting loop if so.
+          if(currState == CHATTING){
+            continue;
+          }
 
-
-      
-      //lock the thread
-      pthread_mutex_lock(&lock);
-      //Broadcast message to all connections
-      for(int i =0; i < arr_length-1; i++){
-        if(fd_arr[i] != -1 && fd_arr[i] != fd_arr[*(int*)idx]){
-          send_message(fd_arr[i], sndMessage);        
+          
+        
+      }else if(currState == CHATTING){
+        if(strcmp(message, "start") == 0 || numPlayers == MAX_PLAYERS){
+          currState = GATHERING;
+        } else if(strcmp(message, "exit chat")){
+          currState = FIGHTING;
         }
+        //lock the thread
+        pthread_mutex_lock(&lock);
+        //Broadcast message to all connections
+        for(int i =0; i < arr_length-1; i++){
+          if(fd_arr[i] != -1 && fd_arr[i] != fd_arr[*(int*)idx]){
+            send_message(fd_arr[i], sndMessage);        
+          }
+        }
+        //unlock thread
+        pthread_mutex_unlock(&lock);
       }
-      //unlock thread
-      pthread_mutex_unlock(&lock);
     }
       
   }
@@ -386,6 +640,8 @@ void* listenFunc(void* fd){
         players[pIdx].relics = 0;
         players[pIdx].bidCache = 0;
         players[pIdx].bidAmount = 0;
+        players[pIdx].attackAction = 0;
+        players[pIdx].targetIdx = -1;
       }
 
       //Broadcast the username of the person who has just connected.
@@ -511,20 +767,7 @@ int main(int argc, char** argv) {
   if(argc == 2){
     ui_display("Server", "Main server opened. Waiting for players to connect...");
     ui_display("Port number", buff);  
-  } else{
-    //(Currently causing issues with infinite waiting to recieve message(I think), the code works if this section 
-    // is commented out)
-
-    //gets all connected usernames from main server and displays them 
-    // char* rcvdMessage = receive_message(fd_arr[arr_length-2]);
-
-    // while(strcmp(rcvdMessage, "endOfUsers") != 0){
-    //   ui_display(rcvdMessage, "Connected");
-    //   rcvdMessage = receive_message(fd_arr[arr_length-2]);
-      
-    // }
   }
-  
   
   // Run the UI loop. This function only returns once we call ui_stop() somewhere in the program.
   ui_run();
