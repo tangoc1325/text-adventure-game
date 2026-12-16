@@ -89,7 +89,7 @@ int all_players_bid() {
 int all_attacked(){
   int activeCount = 0;
   for (int i = 0; i < arr_length - 1; i++) {
-    if (fd_arr[i] != -1) {
+    if (fd_arr[i] != -1 && players[i].stamina > 0) {
       activeCount++;
       if (players[i].attackAction == 0) {
         return 0;
@@ -98,6 +98,7 @@ int all_attacked(){
   }
   return activeCount > 0;
 }
+
 //Checks if all the players are dead except for one
 int check_win(){
   int dead_players = 0;
@@ -288,10 +289,14 @@ void battle_results(){
       if(players[i].attackAction == 2){
         int damage =0;
         //Check for target guarding and calculate damage
-        if(players[players[i].targetIdx].attackAction == 1){
-          damage = ((players[i].stone)-players[players[i].targetIdx].wood);
+        if (players[players[i].targetIdx].attackAction == 1) {
+          damage = ((players[i].stone) - players[players[i].targetIdx].wood);
 
-        }else{
+          if (damage < 0) { // we don't want negative damage to heal opponent!!
+            damage = 0;
+          }
+
+        } else {
           damage = (players[i].stone);
           
         }
@@ -331,6 +336,9 @@ void battle_results(){
 
           //Loop until all skill attacks are complete.
           for(int j=0; j < numPlayers/2; j++){
+            if (check_win() != 1) {
+              break; // stop if only 1 player is left alive
+            }
 
             //checks that the hit index is not the current player
             while(idx_hit == i || players[idx_hit].stamina <= 0){
@@ -414,7 +422,7 @@ void battle_round(char* message, void* idx){
 
       // send confirmation msg
       snprintf(confirmMsg, MAX_MESSAGE_LENGTH,
-              "You have attacked: %s.", target);
+        "You have attacked: %s.", target);
       send_to_player(playerIdx, confirmMsg);
     }
 
@@ -423,11 +431,12 @@ void battle_round(char* message, void* idx){
     players[playerIdx].attackAction = 1;
     send_to_player(playerIdx, "You have guarded.");
 
-  } else if(strcmp(message, "skill") == 0){ // If the player uses a skill
+  } else if(strcmp(message, "skill") == 0){ // if the player uses a skill
     if(players[playerIdx].relics > 0){
       players[playerIdx].attackAction = 3;
-      snprintf(confirmMsg, MAX_MESSAGE_LENGTH, "You have used a skill, you have %d relics remaining.", players[playerIdx].relics--);
-      send_to_player(playerIdx, "You have used a skill.");
+      snprintf(confirmMsg, MAX_MESSAGE_LENGTH, 
+        "You have used a skill, you have %d relics remaining.", players[playerIdx].relics--);
+      send_to_player(playerIdx, confirmMsg);
 
     }else{
       send_to_player(playerIdx, "You have no relics to use");
@@ -564,7 +573,7 @@ void* readFunc(void* idx){
       }else if(currState == CHATTING){
         if(strcmp(message, "start") == 0 || numPlayers == MAX_PLAYERS){
           currState = GATHERING;
-        } else if(strcmp(message, "exit chat")){
+        } else if(strcmp(message, "exit chat") == 0){
           currState = FIGHTING;
         }
         //lock the thread
