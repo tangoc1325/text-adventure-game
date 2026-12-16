@@ -46,7 +46,7 @@ bid <wood | stone | relic> <amount>
 
 `skill` spends 1 relic for a 50/50 chance to heal stamina or hit up to half the players for stone / 2 damage.
 
-`chat / exit chat` switch between chatting and fighting.
+`chat` / `exit chat` switch between chatting and fighting.
 
 ## Example Walkthrough
 
@@ -86,8 +86,8 @@ Server: Outbid on stone. Stamina left: 45
 Server: Round 2 - Caches left -> Wood: 8, Stone: 8, Relic: 2
 ```
 
-(After Round 6 or once all caches are empty, the server outputs 
-"Server: Bidding phase complete! Ready for combat.")
+After Round 6 or once all caches are empty, the server outputs 
+"Server: Bidding phase complete! Ready for combat."
 
 3. Combat Round. 
 
