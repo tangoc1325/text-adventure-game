@@ -50,7 +50,7 @@ bid <wood | stone | relic> <amount>
 
 ## Example Walkthrough
 
-1. Start server & connect two players (COW and SQUIRREL):
+#### 1. Start server & connect two players (COW and SQUIRREL):
 
 ```
 $ ./game Host
@@ -66,7 +66,9 @@ SQUIRREL: Connected
 
 (COW types start to enter the gathering phase.)
 
-2. Gathering Round (COW bids 10 on stone, SQUIRREL bids 5 on stone):
+#### 2. Gathering Round:
+
+(COW bids 10 on stone, SQUIRREL bids 5 on stone)
 
 COW's terminal: 
 
@@ -89,7 +91,7 @@ Server: Round 2 - Caches left -> Wood: 8, Stone: 8, Relic: 2
 After Round 6 or once all caches are empty, the server outputs 
 "Server: Bidding phase complete! Ready for combat."
 
-3. Combat Round. 
+#### 3. Combat Round. 
 
 Example scenario: COW has 6 stone and attacks SQUIRREL, who has 4 wood and guards.
 
