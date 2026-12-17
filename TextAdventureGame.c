@@ -435,7 +435,7 @@ void battle_round(char* message, void* idx){
     if(players[playerIdx].relics > 0){
       players[playerIdx].attackAction = 3;
       snprintf(confirmMsg, MAX_MESSAGE_LENGTH, 
-        "You have used a skill, you have %d relics remaining.", players[playerIdx].relics--);
+        "You have used a skill, you have %d relics remaining.", --players[playerIdx].relics);
       send_to_player(playerIdx, confirmMsg);
 
     }else{

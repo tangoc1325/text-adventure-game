@@ -16,11 +16,16 @@ Start the server:
 ./game <username>
 ```
 
+Only one person needs to say start to start the game for everyone.\
+(Please only start the game with 2 players connected otherwise the game *will* break...)
+
 Connect as a player:
 
 ```
 ./game <username> <hostname> <port>
 ```
+
+If connecting on your own computer, then `<hostname>` is `localhost`.
 
 Type `:quit` or `:q` at any time to exit.
 
@@ -106,3 +111,5 @@ Server: SQUIRREL has been hit by COW's attack! SQUIRREL lost 2 stamina points an
 ```
 
 When a player's stamina reaches 0 or below, the server announces their defeat and declares the last player standing as the winner.
+
+If players want to play again then a new host server needs to be made.
