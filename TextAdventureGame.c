@@ -394,8 +394,11 @@ void battle_round(char* message, void* idx){
   char confirmMsg[MAX_MESSAGE_LENGTH];
 
   pthread_mutex_lock(&lock);
-
-  if (players[playerIdx].attackAction != 0) {
+  if(strcmp(message, "chat") == 0){
+    broadcast_from_server("Chat has been opened.");
+    currState = CHATTING;
+  }
+  else if (players[playerIdx].attackAction != 0) {
       // already attacked this round
       send_to_player(playerIdx, "You've already moved this round! Waiting for others.");
       pthread_mutex_unlock(&lock);
@@ -444,10 +447,7 @@ void battle_round(char* message, void* idx){
       return;
     }
 
-  } else if(strcmp(message, "chat") == 0){
-    currState = CHATTING;
-  }
-  else {
+  } else {
     send_to_player(playerIdx, "Usage: <attack <username> | guard | skill | chat>");
     pthread_mutex_unlock(&lock);
     return;
@@ -572,8 +572,10 @@ void* readFunc(void* idx){
         
       }else if(currState == CHATTING){
         if(strcmp(message, "start") == 0 || numPlayers == MAX_PLAYERS){
+          broadcast_from_server("The game has started!");
           currState = GATHERING;
         } else if(strcmp(message, "exit chat") == 0){
+          broadcast_from_server("Chat has been closed.");
           currState = FIGHTING;
         }
         //lock the thread
