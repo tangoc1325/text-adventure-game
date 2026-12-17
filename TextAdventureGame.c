@@ -30,7 +30,7 @@ typedef struct {
 } Player;
 
 Player players[MAX_PLAYERS];
-int isServer = 0;
+int isServer = 0; // is it main server or player 
 int currentRound = 1;
 
 // Enum for each stage of the game
@@ -336,7 +336,7 @@ void battle_results(){
 
           //Loop until all skill attacks are complete.
           for(int j=0; j < numPlayers/2; j++){
-            if (check_win() != 1) {
+            if (check_win() != -1) {
               break; // stop if only 1 player is left alive
             }
 
