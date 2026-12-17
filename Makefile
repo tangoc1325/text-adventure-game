@@ -4,9 +4,9 @@ CFLAGS := -g -Wall -Werror -Wno-unused-function -Wno-unused-variable
 all: game
 
 clean:
-	rm -f TextAdventureGame
+	rm -f game
 
-TextAdventureGame: TextAdventureGame.c ui.c ui.h
+game: TextAdventureGame.c ui.c ui.h
 	$(CC) $(CFLAGS) -o game TextAdventureGame.c ui.c -lform -lncurses -lpthread
 
 zip:
